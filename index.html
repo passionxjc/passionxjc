@@ -1615,6 +1615,22 @@ requestAnimationFrame(frame);
 <style>
 #saveEntry{color:#ffda95;border:1px solid #967745;background:#2b231b;padding:2px 7px;min-height:28px;gap:5px}
 #saveEntry svg{width:17px;height:17px}
+/* Keep the controls on screen when both effect timers are visible. */
+@media(max-width:800px),(max-height:540px){
+  #hint{min-width:0}
+  #name{overflow:hidden;text-overflow:ellipsis}
+}
+@media(max-width:760px) and (orientation:landscape){
+  .hud{column-gap:5px}
+  #hint{flex:1 1 0}
+  .hud .link span,#saveEntry svg{display:none}
+  .hud .link{min-width:32px}
+  #saveEntry{padding-inline:5px}
+  .hud:has(#shield:not([hidden]),#lull:not([hidden])) .version{display:none}
+}
+@media(max-width:520px) and (orientation:landscape){
+  .hud .stat{display:none}
+}
 @media(max-width:610px){
   #saveEntry{padding:2px 5px;min-height:32px}
   #saveEntry svg{display:none}
