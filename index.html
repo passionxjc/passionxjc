@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#090b0c">
-<title>九层险境 · 深渊探险 v1.2</title>
+<title>九层险境 · 深渊探险 v1.3</title>
 <link rel="icon" href="data:,">
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -40,6 +40,10 @@ button svg,.wallet svg,.stat svg,.key svg{width:25px;height:25px;flex:none}
 .vert{height:18px;border-left:1px solid #bba68261;transform:rotate(12deg)}
 #hint{flex:1;display:flex;gap:10px;align-items:center}
 #name{white-space:nowrap;color:#ffce8a}#tip{font-size:14px;font-weight:500;color:#d0c7bb}
+#shield{display:inline-flex;align-items:center;gap:4px;padding:1px 7px 1px 4px;white-space:nowrap;border:1px solid #ffec99;border-radius:4px;color:#251407;background:#ffc653;box-shadow:0 0 10px #ffbd424d;font-variant-numeric:tabular-nums}
+#shield svg{width:19px;height:19px}
+#shield.ending{background:#ff7047;border-color:#ffbb79}
+#shield:not([hidden])+#tip{display:none}
 .link{border:0;background:transparent;box-shadow:none;min-height:28px;border-radius:6px;font-size:14px;gap:5px;padding:0}
 .link svg{width:21px;height:21px}
 footer{margin-top:4px;padding:0 4px}
@@ -106,6 +110,7 @@ dialog{padding:13px}dialog button:not(.sq){padding:6px 9px}
 #logo{max-width:150px}#map{height:calc(100dvh - 151px)}
 .hud{min-height:24px}main{gap:6px}footer{margin-top:0}
 .key{min-height:38px;min-width:54px;padding:4px 12px}#hint{flex:auto;order:0}#tip{display:none}
+#shield{font-size:12px;gap:2px;padding-inline:3px}
 }
 </style>
 <body>
@@ -136,10 +141,10 @@ dialog{padding:13px}dialog button:not(.sq){padding:6px 9px}
     </nav>
   </header>
   <div class="hud">
-    <small class="version">v1.2</small>
+    <small class="version">v1.3</small>
     <div id="hearts" role="img"></div><b class="vert"></b>
     <div class="stat"><i data-icon="clock"></i><span id="time">00:00</span></div><b class="vert"></b>
-    <div id="hint"><span id="name"></span><span id="tip"></span></div>
+    <div id="hint"><span id="name"></span><span id="shield" role="timer" hidden></span><span id="tip"></span></div>
     <button id="zoom" class="link" onclick="toggleView()" aria-label="切换视角"></button>
     <button class="link" onclick="panel('help')" aria-label="玩法"><i data-icon="help"></i><span>玩法</span></button>
   </div>
@@ -153,7 +158,7 @@ dialog{padding:13px}dialog button:not(.sq){padding:6px 9px}
       <button class="key" data-key="right" aria-label="向右"><i data-icon="right"></i><kbd>D</kbd></button>
       <span class="touch-hide">左右移动</span>
     </div>
-    <button id="equip" onclick="activate()" class="green"></button>
+    <button id="equip" data-key="use" onclick="if(event.detail===0)activate()" class="green"></button>
     <span id="reward">通关奖励 <i data-icon="coin"></i> 10,000</span>
     <div class="keys">
       <button class="key yellow" data-key="jump" aria-label="跳跃"><i data-icon="jump"></i><span id="jumpLabel">跳跃</span><kbd>空格</kbd></button>
@@ -218,7 +223,7 @@ const catImage=new Image();
 catImage.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 64 64">${kitty}</svg>`);
 
 const W=1200,H=648,R=72,L=1080,levels=[
-  ['水银尖刺','等尖刺收起再跳过红色机关，冲刺可穿过水银。'],
+  ['水银尖刺','等尖刺收起再跑，踩到红色机关别停步！'],
   ['高压电锅','吸头会加速！趁电弧熄灭穿过电锅。'],
   ['九日灼心','太阳升高时跑过去，落下时跳过。'],
   ['剧毒丛林','跳过毒蛇和乌头草，避开毒雾。'],
@@ -305,7 +310,7 @@ function toggleSound(){
 }
 function reset(){
   Object.assign(p,{n:0,x:0,y:0,vy:0,face:1,hp:5,hurt:0,fall:0,dash:0,cool:0,trap:0,swim:0,motion:false,trigger:{},gone:new Set(),cds:{}});
-  Object.assign(timer,{ice:0,fire:0,gun:0,death:0,climb:0});
+  Object.assign(timer,{ice:0,fire:0,gun:0,death:0,climb:0,medal:0});
   input.clear();fx=[];runTime=clock=0;started=false;mode='ready';notice=0;
   focused=zoomMobile()&&innerWidth>=innerHeight;updateZoom();refresh();
 }
@@ -331,8 +336,8 @@ function action(key){
   if(key==='use')activate();
 }
 function damage(cause,amount=1){
-  if(p.hurt>0||p.dash>0||p.fall>0||mode!=='run')return;
-  p.hp=Math.max(0,p.hp-amount);p.hurt=1.45;
+  if(timer.medal>0||p.hurt>0||p.dash>0||p.fall>0||mode!=='run')return;
+  p.hp=Math.max(0,p.hp-amount);p.hurt=p.n<4?2.65:1.45;
   ding(230,.25,62);spark(screenX(p.x,p.n),p.n*R+45-p.y,red);
   if(!p.hp){mode='dead';p.cause=cause;panel('dead')}
   else tip(cause+'  −'+amount+' 生命',.85);
@@ -344,10 +349,11 @@ function returnHome(){
   ding(800,.45,100);tip('误入传送阵！回到了起点。');refresh();
 }
 function descend(){
+  const heal=Math.min(5-p.hp,p.n<4?2:1);
   p.n++;p.x=0;p.y=0;p.vy=0;p.face=dir(p.n);p.dash=0;p.fall=.3;
   narrate('floor'+(p.n+1));
-  if(p.hp<5){p.hp++;tip('抵达第 '+(p.n+1)+' 层，恢复 1 点生命',1.2)}
-  p.trap=0;p.swim=0;p.hurt=.52;input.clear();ding(540,.24,1140);refresh();
+  if(heal){p.hp+=heal;tip('抵达第 '+(p.n+1)+' 层，恢复 '+heal+' 点生命',1.2)}
+  p.trap=0;p.swim=0;p.hurt=p.n<4?1.1:.52;input.clear();ding(540,.24,1140);refresh();
 }
 function hazard(o){
   const t=clock+o.phase,k=o.type;
@@ -355,16 +361,17 @@ function hazard(o){
   switch(k){
     case 'spikes':{
       const u=mod(t,2.7),hit=(p.trigger[o.id]??0)-clock;
-      on=u<1.08||hit>0;warning=u>2.26;
+      on=u<.78||(hit>0&&hit<=.58);warning=!on&&(u>1.95||hit>.58);
       h=on?66:warning?9:4;break;
     }
-    case 'mercury':case 'gas':case 'pot':case 'laser':case 'lava':{
-      const period=k==='pot'?3.5:2.7,u=mod(t,period);
-      on=u<(k==='pot'?1.65:1.3);warning=u>period-.48;h=65;break;
+    case 'mercury':case 'gas':case 'pot':{
+      const pot=k==='pot',period=pot?3.5:2.7,u=mod(t,period);
+      on=u<(pot?1.15:.95);warning=u>period-(pot?1.1:.75);h=65;break;
     }
-    case 'sun':y=19+17*Math.sin(t*2.35);h=25;break;
-    case 'snake':x+=Math.sin(t*2.5)*11;h=19;break;
-    case 'flower':h=17;break;
+    case 'laser':case 'lava':on=mod(t,2.7)<1.3;warning=mod(t,2.7)>2.22;h=65;break;
+    case 'sun':y=19+17*Math.sin(t*2.35);h=20;break;
+    case 'snake':x+=Math.sin(t*2.5)*11;h=16;break;
+    case 'flower':h=14;break;
     case 'lance':x+=Math.sin(t*3)*14;h=21;break;
     case 'plant':h=27+12*Math.sin(t*3);break;
     case 'ants':h=13;x+=Math.sin(t*2)*8;break;
@@ -384,20 +391,23 @@ const names={spikes:'伸缩尖刺',wall:'水银墙刺',mercury:'水银喷淋',po
 const creatures=['snake','plant','ants','fish','kelp','flower'];
 const piercing=['spikes','lance','wall'];
 function checkContacts(){
+  // 传送、缠绕和压板不经过 damage，金牌先挡下整次接触。
+  if(timer.medal>0)return;
   for(const o of lanes[p.n]){
     const k=o.type,{x,y,h,on}=hazard(o);
     if(p.gone.has(o.id)||Math.abs(p.x-x)>o.w/2+6)continue;
     if(k==='suck'||timer.ice>0||timer.fire>0||p.dash>0)continue;
     if(state.items.armor&&piercing.includes(k))continue;
     if(k==='spikes'&&!on&&p.y<3&&!p.trigger[o.id]&&Math.abs(p.x-x)<8){
-      p.trigger[o.id]=clock+.58;damage('踩中机关，尖刺伸长');continue;
+      // 压板先亮 0.42 秒再弹出 0.58 秒，持续跑动约 0.35 秒即可脱离。
+      p.trigger[o.id]=clock+1;continue;
     }
     if(k==='lava'&&p.y<3){damage('跌入岩浆');continue}
     if(!on||p.y>y+h||p.y+21<y)continue;
     if(k==='portal'){returnHome();return}
     if(k==='kelp'&&p.hurt<=0&&p.trap<=0){p.trap=1.25;tip('被缠住！连按上浮或冲刺',1.1)}
     if(k==='kelp'&&p.trap>.5)continue;
-    if(k==='pot'||k==='kelp')damage(names[k],2);
+    if(k==='kelp')damage(names[k],2);
     else if(k==='ants'&&p.hurt<=0){damage('食人蚁啃咬');p.hurt=.64}
     else damage(names[k]);
     if(mode==='dead')break;
@@ -413,6 +423,8 @@ function tick(dt){
   if(mode!=='run')return;
   runTime+=dt;
   for(const key of Object.keys(timer))timer[key]=Math.max(0,timer[key]-dt);
+  // 以 1/120 秒步进时，12 秒后可能残留约 4e-14 秒。
+  if(timer.medal<1e-9)timer.medal=0;
   for(const key of ['hurt','cool','dash','fall','trap'])p[key]=Math.max(0,p[key]-dt);
   if(p.fall>0)return;
   const axis=Number(input.has('right'))-Number(input.has('left'));
@@ -708,6 +720,7 @@ function teeth(o,h){
     }
     line(-49,2,49,2,h.warning?red:'#81969a',2);
   },1,side);
+  if(h.warning)text('!',0,33,21,'#ff9265',Ink,4);
 }
 function pot(h){
   path('M-102 37L-95 61Q-93 67-77 67H77Q88 67 94 59L102 37Z','#262434');
@@ -728,6 +741,7 @@ function pot(h){
     path(d,null,i?'#81faff':'#fcffff',1.9)
   }
   path('M-16 58 0 27 16 58Z',h.warning?red:gold,Ink,2.5);
+  if(h.warning)text('!',0,15,23,'#ff9265',Ink,4);
   path('M-1 36H4L0 44H6L-5 55 -2 47H-6Z',Ink,null)
 }
 function sun(){
@@ -961,9 +975,18 @@ function drawHero(){
   if(p.dash>0){
     for(let i=1;i<=4;i++)line(x-12*p.face,y-9-i*6,x-(42+i*8)*p.face,y-9-i*6,'#fff8c1',3);
   }
-  if(p.hurt>0&&sin(runTime*23)>0)c.globalAlpha=.48;
+  if(!timer.medal&&p.hurt>0&&sin(runTime*23)>0)c.globalAlpha=.48;
   at(x,y+bob,()=>{
-    if(state.items.armor)oval(0,-24,25,27,'#d6faff36','#ffe672',2);
+    if(timer.medal){
+      const rim=timer.medal>3?'#ffda61':'#ff8045';
+      glow(0,-25,44,'#ffc037a8');
+      oval(0,-25,31,31,'#ffc94736',rim,3);
+      oval(0,-25,28,28,null,'#fff4c6',1);
+      for(let i=0;i<4;i++){
+        const a=runTime*2+i*pi/2;
+        flash(31*cos(a),-25+31*sin(a),6,'#fff7bb');
+      }
+    }else if(state.items.armor)oval(0,-24,25,27,'#d6faff36','#ffe672',2);
     if(catImage.complete){
       const beam=c.createLinearGradient(8,0,120,0);
       beam.addColorStop(0,'#ffedb084');beam.addColorStop(1,'#ffdd7200');
@@ -1085,20 +1108,23 @@ function resize(){
 }
 </style>
 <script>
-// All prices use integral coins. The largest is 11 trillion, below 2^53.
+// All prices use integral coins. See tools/v13-prices.py for the offline budget model.
 const goods={
+  medal:['免死金牌',1750,'每枚护身 12 秒，免疫所有伤害、缠绕和传送，立即解缠。可囤积，保护中不重复消耗。','<path d="M3 2h6l4 7-5 3ZM21 2h-6l-4 7 5 3Z" fill="#db3828"/><circle cx="12" cy="14" r="8.5" fill="#e09622"/><circle cx="12" cy="14" r="6.5" fill="#ffdc6a" stroke="#ffeaae" stroke-width="1"/><path d="M12 9l4 2v3q0 3-4 5-4-2-4-5v-3Z" fill="#a53912" stroke="none"/><path d="m10 14 1 1 3-3" stroke="#ffec99" stroke-width="1.5"/>'],
   climb:['吸盘',1000,'抓住手柄，贴着墙壁爬行 6 秒，越过地面机关。','<path d="M5 5l9 9M2 8l6-6" stroke-width="5"/><path d="M5 5l9 9" stroke="#b6b9b1"/><path d="M2 8l6-6" stroke="#ffbd63"/><path fill="#bc3824" d="M5 18Q13 15 11 10Q15 12 18 5L22 8 8 22Z"/><path d="m8 18 10-10" stroke="#ff9952" stroke-width="1.2"/>'],
   kit:['医药箱',500,'使用一箱，恢复 3 点生命。可重复购买。','<path d="M8 7V4h8v3"/><path d="M2 8l2-2h16l2 2v11l-2 2H4l-2-2Z" fill="#cfbc92"/><path d="M5 7v13m14-13v13M2 13h4m12 0h4" stroke="#523321"/><path d="M12 10v7m-3.5-3.5h7" stroke="#c32012" stroke-linecap="square" stroke-width="3"/>'],
-  revive:['复活药',11000000000000,'每瓶 5 粒，倒下后可花 1 粒原地满血复活。','<path fill="#77ae99" d="M8 3h8v6l5 4-2 8H5l-2-8 5-4Z"/><path d="M7 5h10" stroke="#df9f4d" stroke-width="4"/><path fill="#00585a" d="M5 14l6 1 8-2-1 7H6Z" stroke="none"/><path d="m12 10 3 5-3 4-3-4Z" fill="#83ffe6" stroke="#f8ffd5" stroke-width="1"/>'],
-  gun:['熔岩枪',1000000000000,'透明枪身，向前喷射熔岩 7 秒，消灭沿途生物。','<path d="M5 10h8L9 22H4l2-8z" fill="#9c6954"/><path d="M2 6h16v9H2z" fill="#a2b8b9"/><path d="M4 11l3-2 4 2 5-1v3H4Z" fill="#ff542e" stroke="none"/><path d="M18 7h4v6h-4zM4 4h10v2H4z" fill="#e3b66a" stroke-width="1.5"/><path d="M5 12h10" stroke="#ffcf65" stroke-width="1"/>'],
-  god:['财神爷',100000,'购买当天立即到账 1 万金币。此后每天北京时间零点再领 1 万，离线也会自动补发。','<path fill="#c17838" d="M4 7h16v9l-8 6-8-6Z"/><path fill="#b43119" d="M1 10V7h4l2-4h10l2 4h4v3Z"/><path fill="#ffd459" d="M7 2l5 2 5-2-2 5H9Z" stroke-width="1"/><path d="m6 12 4 1m8-1-4 1M4 18l8-3 8 3-5 1-3 4-3-4Z" fill="#1f1917" stroke-width="1.5"/>'],
-  armor:['铠甲',10000000,'永久穿戴，所有尖刺都无法刺穿。不能抵挡水银喷淋。','<path d="M1 6l6-4 5 4 5-4 6 4-2 6-4-1 2 9-7 2-7-2 2-9-4 1Z" fill="#82959a"/><path d="M7 9l5 3 5-3m-5 3v9M3 6l5-1m13 1-5-1" stroke-width="1.5"/><path d="M7 15l5 2 5-2" stroke="#ffcd71"/>'],
-  scan:['扫描仪',110000000,'自动戴上护目屏，照亮前方并标注最近机关的危险状态。','<path d="M2 6h20v10l-3 3h-5l-2-4-2 4H5l-3-3Z" fill="#345459"/><path d="M5 9h14v6h-4l-3-3-3 3H5Z" fill="#7ae4d3" stroke-width="1.5"/><path d="M2 5h20" stroke="#bd8d51"/>'],
-  death:['死亡',100000000,'消灭当前层距离最近的 1 至 5 个敌人。冷却 10 秒。','<path d="M3 12Q1 2 12 2T21 12L19 14l1 2-4 1v5H8v-5l-4-1 1-2Z" fill="#eddbb1"/><path d="M5 9l5 2-2 3-3-2Zm14 0-5 2 2 3 3-2Zm-7 5-1 2h2Zm-2 5v3m4-3v3M14 2l-2 3 2 1-2 2" fill="#28171b" stroke-width="1.2"/>'],
-  ice:['冰',1000000000,'冻结全部机关和传送阵 8 秒，期间可以安全通过。冷却 18 秒。','<path d="M2 12h20M7 3l10 18M7 21 17 3M2 9l3 3-3 3m20-6-3 3 3 3M11 3l-2 4-4-1m14 12-4-1-2 4" stroke="#81e4ff"/><path d="m12 7 4 5-4 5-4-5Z" fill="#f2ffff" stroke="#429aad" stroke-width="1"/>'],
-  fire:['火焰',1000000000,'全场燃烧 8 秒，烧掉所有生物并抵消机关。冷却 18 秒。','<path fill="#ff5c29" d="M11 2q0 7-5 9L4 8Q-3 22 12 22T18 5l-1 6Q16 5 11 2Z"/><path d="M11 12Q4 20 12 22T11 12Z" stroke="none" fill="#ffdc46"/>']
+  revive:['复活药',7500,'每瓶 5 粒，倒下后可花 1 粒原地满血复活。','<path fill="#77ae99" d="M8 3h8v6l5 4-2 8H5l-2-8 5-4Z"/><path d="M7 5h10" stroke="#df9f4d" stroke-width="4"/><path fill="#00585a" d="M5 14l6 1 8-2-1 7H6Z" stroke="none"/><path d="m12 10 3 5-3 4-3-4Z" fill="#83ffe6" stroke="#f8ffd5" stroke-width="1"/>'],
+  gun:['熔岩枪',7000,'透明枪身，向前喷射熔岩 7 秒，消灭沿途生物。','<path d="M5 10h8L9 22H4l2-8z" fill="#9c6954"/><path d="M2 6h16v9H2z" fill="#a2b8b9"/><path d="M4 11l3-2 4 2 5-1v3H4Z" fill="#ff542e" stroke="none"/><path d="M18 7h4v6h-4zM4 4h10v2H4z" fill="#e3b66a" stroke-width="1.5"/><path d="M5 12h10" stroke="#ffcf65" stroke-width="1"/>'],
+  god:['财神爷',50000,'购买当天立即到账 1 万金币。此后每天北京时间零点再领 1 万，离线也会自动补发。','<path fill="#c17838" d="M4 7h16v9l-8 6-8-6Z"/><path fill="#b43119" d="M1 10V7h4l2-4h10l2 4h4v3Z"/><path fill="#ffd459" d="M7 2l5 2 5-2-2 5H9Z" stroke-width="1"/><path d="m6 12 4 1m8-1-4 1M4 18l8-3 8 3-5 1-3 4-3-4Z" fill="#1f1917" stroke-width="1.5"/>'],
+  armor:['铠甲',16000,'永久穿戴，所有尖刺都无法刺穿。不能抵挡水银喷淋。','<path d="M1 6l6-4 5 4 5-4 6 4-2 6-4-1 2 9-7 2-7-2 2-9-4 1Z" fill="#82959a"/><path d="M7 9l5 3 5-3m-5 3v9M3 6l5-1m13 1-5-1" stroke-width="1.5"/><path d="M7 15l5 2 5-2" stroke="#ffcd71"/>'],
+  scan:['扫描仪',2000,'自动戴上护目屏，照亮前方并标注最近机关的危险状态。','<path d="M2 6h20v10l-3 3h-5l-2-4-2 4H5l-3-3Z" fill="#345459"/><path d="M5 9h14v6h-4l-3-3-3 3H5Z" fill="#7ae4d3" stroke-width="1.5"/><path d="M2 5h20" stroke="#bd8d51"/>'],
+  death:['死亡',7000,'消灭当前层距离最近的 1 至 5 个敌人。冷却 10 秒。','<path d="M3 12Q1 2 12 2T21 12L19 14l1 2-4 1v5H8v-5l-4-1 1-2Z" fill="#eddbb1"/><path d="M5 9l5 2-2 3-3-2Zm14 0-5 2 2 3 3-2Zm-7 5-1 2h2Zm-2 5v3m4-3v3M14 2l-2 3 2 1-2 2" fill="#28171b" stroke-width="1.2"/>'],
+  ice:['冰',27500,'冻结全部机关和传送阵 8 秒，期间可以安全通过。冷却 18 秒。','<path d="M2 12h20M7 3l10 18M7 21 17 3M2 9l3 3-3 3m20-6-3 3 3 3M11 3l-2 4-4-1m14 12-4-1-2 4" stroke="#81e4ff"/><path d="m12 7 4 5-4 5-4-5Z" fill="#f2ffff" stroke="#429aad" stroke-width="1"/>'],
+  fire:['火焰',35000,'全场燃烧 8 秒，烧掉所有生物并抵消机关。冷却 18 秒。','<path fill="#ff5c29" d="M11 2q0 7-5 9L4 8Q-3 22 12 22T18 5l-1 6Q16 5 11 2Z"/><path d="M11 12Q4 20 12 22T11 12Z" stroke="none" fill="#ffdc46"/>']
 };
 for(const [id,g] of Object.entries(goods))icons[id]=g[3];
+$('shield').innerHTML=icon('medal')+'<span id="shieldTime"></span>';
+const stackable=['medal','kit','revive'];
 const passives=['god','armor','scan','revive'],skills=['death','ice','fire'];
 const saveKey='nine-floors-v1',godGift=10000,day=()=>Math.floor((Date.now()+28800000)/86400000);
 let state={coins:100000,items:{},day:day(),wins:0,best:0,equip:'',sound:true};
@@ -1148,8 +1174,15 @@ function liveHud(){
   const st=fmt(runTime);
   if($('time').textContent!==st)$('time').textContent=st;
   if(p.cool>0||$('dash').style.length)$('dash').style.cssText=p.cool>0?'--cd:'+Math.round(p.cool/1.35*100)+'%':'';
+  const shield=$('shield'),seconds=Math.ceil(timer.medal-1e-9);
+  if(shield.hidden!==(seconds===0))shield.hidden=seconds===0;
+  if(seconds){
+    shield.classList.toggle('ending',seconds<=3);
+    const countdown='免死金牌 '+seconds+' 秒';
+    if($('shieldTime').textContent!==countdown)$('shieldTime').textContent=countdown;
+  }
   const id=state.equip;
-  const label=id&&state.items[id]?goods[id][0]+(id==='kit'?' ×'+state.items[id]:timer[id]>0?' · '+Math.ceil(timer[id])+'s':remaining(id)?' · '+Math.ceil(remaining(id))+'s':''):'';
+  const label=id&&state.items[id]?goods[id][0]+(stackable.includes(id)?' ×'+state.items[id]:timer[id]>0?' · '+Math.ceil(timer[id])+'s':remaining(id)?' · '+Math.ceil(remaining(id))+'s':''):'';
   if($('equip').textContent!==label)$('equip').textContent=label;
 }
 function refresh(){
@@ -1164,14 +1197,14 @@ function refresh(){
   liveHud();
 }
 function buy(id){
-  const [name,cost]=goods[id],repeat=['kit','revive'].includes(id);
+  const [name,cost]=goods[id],repeat=stackable.includes(id);
   if((state.items[id]&&!repeat)||state.coins<cost)return;
   state.coins-=cost;state.items[id]=(state.items[id]||0)+(id==='revive'?5:1);
   if(id==='god')creditGod(1,day());
   if(!passives.includes(id))state.equip=id;
   save();refresh();ding(770,.19,1380);panel('shop',tab,true);
   const msg=id==='god'?`已购买财神爷，支付 ${money(cost)} 金币。今日奖励 ${money(godGift)} 金币已到账，余额 ${money(state.coins)}。`
-    :name+' 已放入工具袋'+(state.equip===id?'，按 Q 使用':'');
+    :name+' 已放入工具袋'+(state.equip===id?'，按 Q 或点下方按钮使用':'');
   $('popupMsg').textContent=msg+(writable?'':'（本次无法存档）');
 }
 function equip(id){
@@ -1182,10 +1215,17 @@ function activate(){
   if(!state.items[id]||passives.includes(id)||dlg.open||!['ready','run'].includes(mode))return;
   if(remaining(id)>0){tip('冷却中，还需 '+Math.ceil(remaining(id))+' 秒');return}
   let feedback=goods[id][0]+' 已发动';
-  if(id==='kit'){
-    if(p.hp===5){tip('生命已满，医药箱已保留');return}
-    state.items.kit--;p.hp=Math.min(5,p.hp+3);if(!state.items.kit)state.equip='';
-    save();feedback='已使用医药箱，恢复生命';
+  if(id==='kit'||id==='medal'){
+    if(id==='medal'){
+      if(timer.medal>0){tip('金牌仍在护身，未消耗新金牌');return}
+      timer.medal=12;p.trap=0;
+      feedback='免死金牌护身，12 秒内安全通行！';
+    }else{
+      if(p.hp===5){tip('生命已满，医药箱已保留');return}
+      p.hp=Math.min(5,p.hp+3);feedback='已使用医药箱，恢复生命';
+    }
+    state.items[id]--;if(!state.items[id])state.equip='';
+    save();
   }else if(id==='death'){
     const targets=lanes[p.n].filter(o=>creatures.includes(o.type)&&!p.gone.has(o.id)).sort((a,b)=>Math.abs(a.x-p.x)-Math.abs(b.x-p.x)).slice(0,5);
     if(!targets.length){tip('本层没有可消灭的生物');return}
@@ -1196,7 +1236,7 @@ function activate(){
     if(id==='fire')lanes.flat().filter(o=>creatures.includes(o.type)).forEach(o=>p.gone.add(o.id));
   }
   begin();
-  p.cds[id]=runTime+({kit:0,climb:9,gun:10,ice:18,fire:18,death:10})[id];
+  if(!stackable.includes(id))p.cds[id]=runTime+({climb:9,gun:10,ice:18,fire:18,death:10})[id];
   refresh();ding(640,.18,1240);tip(feedback);
 }
 function win(){
@@ -1227,7 +1267,7 @@ function restart(){
 function catalog(where,num){
   const shop=where==='shop',entries=Object.entries(goods).filter(([id])=>shop?skills.includes(id)===!!num:state.items[id]);
   const rows=entries.map(([id,[name,cost,desc]])=>{
-    const count=state.items[id],repeat=id==='kit'||id==='revive',owned=count&&!repeat;
+    const count=state.items[id],repeat=stackable.includes(id),owned=count&&!repeat;
     const buyLabel=owned?'已拥有':state.coins>=cost?'购买':'金币不足';
     const useLabel=id==='revive'?'倒下时使用':passives.includes(id)?'自动生效':state.equip===id?'已装备':'装备';
     const detail=shop&&id==='god'&&owned&&state.godFirstPaid&&state.day===day()
@@ -1258,7 +1298,8 @@ function panel(name,num=0,keep=false){
     case 'win':html=`<div class="center">${jumper}<h2>+10,000 金币</h2><p>成功进入漩涡！当前余额 <span id="winCoins">${money(state.coins)}</span> 金币。</p>${stats}<div class="row">${retry}</div></div>`;break;
     case 'help':html=`<p class="intro">从左上角出发，顺着黄色箭头折返，走到尽头自动落到下一层。进入第九层右侧的蓝色漩涡，每次通关奖励 <b>10,000 金币</b>。</p>
       <p><b>A / D 或方向键：</b>左右移动，每层换方向。<br><b>空格 / W / ↑：</b>跳跃，长按连续跳，水下长按上浮。<br><b>Shift / X：</b>短暂无敌冲刺，可穿过传送阵，冷却 1.35 秒。<br><b>B / Q：</b>打开工具袋 / 使用装备。<b>Esc：</b>暂停或返回。<br>触屏可同时按住方向和动作按钮。放大镜切换全图和跟随视角。</p>
-      <p class="intro">每局 5 点生命，受到伤害后短暂免伤。每过一层恢复 1 点。建议先买医药箱和吸盘，快没血时用医药箱。紫色传送阵会送你回起点，不恢复生命。第九层每米一个阵，亮起时跳过或冲刺。</p>
+      <p class="intro"><b>新手提示：</b>每局 5 点生命。前四层每次受伤只扣 1 点，随后免伤 2.65 秒，每过一层最多恢复 2 点。看到「!」说明机关即将启动，受伤后继续向前跑。第五层起过层最多恢复 1 点。</p>
+      <p><b>免死金牌：</b>商店可重复购买，装备后按 Q 或点下方按钮。每枚保护 12 秒，免疫所有伤害，解除并防止缠绕，也能穿过紫色传送阵。暂停不计时，保护中不会重复消耗。没有保护时，误入亮起的传送阵会回到起点，不恢复生命。</p>
       <p><b>声音：</b>首次操作角色后播放中文配音和原创配乐《第十道影子》。按 M 或点击右上角喇叭切换声音。</p>
       <p>${levels.map(([l,t],i)=>`${i+1}. <b>${l}</b>　${t}`).join('<br>')}</p>
       <p class="muted">首次进入赠送 100,000 金币。余额、物品、通关次数和纪录保存在当前浏览器，刷新从起点开始。</p>
@@ -1292,7 +1333,10 @@ window.addEventListener('keydown',e=>{
 });
 window.addEventListener('keyup',e=>{const k=keys[e.code];if(k)press(k,false)});
 document.querySelectorAll('[data-key]').forEach(b=>{
-  b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);press(b.dataset.key,true)};
+  b.onpointerdown=e=>{
+    if(e.button!==0)return;
+    e.preventDefault();b.setPointerCapture(e.pointerId);press(b.dataset.key,true);
+  };
   b.onlostpointercapture=b.onpointerup=b.onpointercancel=()=>press(b.dataset.key,false);
   b.oncontextmenu=e=>e.preventDefault();
 });
