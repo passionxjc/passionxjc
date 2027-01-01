@@ -276,7 +276,7 @@ function updateZoom(){
 function tip(msg,seconds=1.8){
   $('toast').textContent=msg;$('toast').className='show';notice=seconds;
 }
-let audio,sfx;
+let sfx;
 function soundButton(){
   const b=$('sound');
   b.innerHTML=icon(state.sound?'sound':'muted');
@@ -287,13 +287,14 @@ function narrate(cue){
   if(state.sound)window.expeditionAudio.play(cue);
 }
 function ding(frequency=700,length=.08,end=frequency*1.4){
-  if(!state.sound||!window.AudioContext)return;
+  // Use the same unlocked audio context for effects, speech and music.
+  const output=window.expeditionAudio.output;
+  if(!state.sound||!output)return;
+  const audio=output.context;
   try{
-    if(!audio){
-      audio=new AudioContext();
-      sfx=audio.createGain();sfx.gain.value=.48;sfx.connect(audio.destination);
+    if(!sfx){
+      sfx=audio.createGain();sfx.gain.value=.48;sfx.connect(output);
     }
-    if(audio.state==='suspended')audio.resume().catch(()=>{});
     const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime;
     o.type='triangle';o.frequency.value=frequency;o.frequency.exponentialRampToValueAtTime(end,t+length);
     g.gain.value=.11;g.gain.exponentialRampToValueAtTime(.0001,t+length);
@@ -302,7 +303,6 @@ function ding(frequency=700,length=.08,end=frequency*1.4){
 }
 function toggleSound(){
   state.sound=!state.sound;
-  if(sfx)sfx.gain.value=state.sound?.48:0;
   window.expeditionAudio.enable(state.sound);
   if(state.sound&&started&&!dlg.open)narrate(p.n?'floor'+(p.n+1):'start');
   soundButton();save();
@@ -322,7 +322,6 @@ function spark(x,y,color,num=10){
 function begin(){
   if(!started){
     started=true;mode='run';
-    window.expeditionAudio.enable(state.sound);
     narrate('start');
   }
 }
@@ -1343,7 +1342,7 @@ function closePanel(){
   if(['dead','win'].includes(mode))return;
   if(['dead','win'].includes(pane))window.expeditionAudio.enable(false);
   window.expeditionAudio.pause(false);
-  if(started&&state.sound)window.expeditionAudio.enable(true);
+  if(state.sound)window.expeditionAudio.enable(true);
   dlg.close();pane='';lastTime=0;clearKeys();refresh();
   document.activeElement?.blur();
 }
@@ -1388,7 +1387,7 @@ function panel(name,num=0,keep=false){
       <p><b>免死金牌：</b>商店可重复购买，装备后按 Q 或点下方按钮。每枚保护 12 秒，免疫所有伤害，解除并防止缠绕，也能穿过紫色传送阵。暂停不计时，保护中不会重复消耗。没有保护时，误入亮起的传送阵会回到起点，不恢复生命。</p>
       <p><b>催眠哨（毒蛇哨）：</b>按 Q 或点下方道具按钮，全场毒蛇、食人蚁和食人鱼沉睡 8 秒。看见 Zz 就能安全穿过，倒计时结束后可再吹。植物和机关不受影响。</p>
       <p><b>喷气背包：</b>在第九层按一次 Q 或点道具按钮，就会自动飞过传送阵、进入蓝色漩涡。两件道具各 3,000 金币，买一次即可永久使用。</p>
-      <p><b>声音：</b>首次操作角色后播放中文配音和原创配乐《第十道影子》。按 M 或点击右上角喇叭切换声音。</p>
+      <p><b>声音：</b>打开游戏自动播放配乐《第十道影子》。若浏览器拦截，轻触画面或按方向键即可播放；开始闯关后有中文配音。按 M 或点喇叭切换静音，刷新后保留选择。</p>
       <p>${levels.map(([l,t],i)=>`${i+1}. <b>${l}</b>　${t}`).join('<br>')}</p>
       <p class="muted">首次进入赠送 100,000 金币。余额、物品、通关次数和纪录保存在当前浏览器，刷新从起点开始。</p>
       <p class="muted"><b>离线更新：</b>改文件名或路径可能读不到原存档。请在原路径同名覆盖，用原浏览器打开，勿清除浏览器数据。</p><div class="center">${resume}</div>`;break;
@@ -1600,12 +1599,23 @@ function frame(now){
     syncScore();
   }
 
-  window.expeditionAudio = {enable, play, pause};
+  // Autoplay may leave resume() pending until a trusted gesture. Touch
+  // activation can arrive on release even if the control captured the press.
+  function unlock(event) {
+    if (!state.sound || ctx?.state === 'running' || !event.isTrusted) return;
+    if (event.target.closest?.('#sound') || event.code === 'KeyM') return;
+    enable(true);
+  }
+  for (const type of ['keydown','pointerdown','pointerup','touchend','click']) {
+    window.addEventListener(type, unlock, {capture:true, passive:true});
+  }
+  window.expeditionAudio = {enable, play, pause, get output(){return master}};
 })();
 
 </script>
 <script>
 load();reset();daily();drawPaper();resize();draw();
+window.expeditionAudio.enable(state.sound);
 if(!writable)tip('浏览器存储不可用，进度仅本次有效',4);
 addEventListener('resize',resize);
 new ResizeObserver(resize).observe(canvas);
@@ -1840,8 +1850,7 @@ requestAnimationFrame(frame);
       state=next;
       writable=true;
       cancel();
-      if(sfx)sfx.gain.value=state.sound?.48:0;
-      if(!state.sound)window.expeditionAudio.enable(false);
+      window.expeditionAudio.enable(state.sound);
       refresh();
       describe($('currentSave'),'当前',state);
       message('导入成功，已保存在当前浏览器。');
