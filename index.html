@@ -1612,5 +1612,254 @@ new ResizeObserver(resize).observe(canvas);
 setInterval(daily,1000);
 requestAnimationFrame(frame);
 </script>
+<style>
+#saveEntry{color:#ffda95;border:1px solid #967745;background:#2b231b;padding:2px 7px;min-height:28px;gap:5px}
+#saveEntry svg{width:17px;height:17px}
+@media(max-width:610px){
+  #saveEntry{padding:2px 5px;min-height:32px}
+  #saveEntry svg{display:none}
+  .hud{column-gap:5px}
+}
+@media(max-width:380px){
+  .hud{column-gap:2px}
+  #hearts svg{width:15px}
+  .hud .stat svg{display:none}
+}
+#panel .saveShortcut{margin-left:auto;color:#ffda95;font-size:14px;min-height:34px;padding:4px 9px}
+.transfer .snapshot{border:1px solid #6e5940;background:#161615a8;padding:10px 13px;margin:10px 0}
+.transfer .snapshot b{display:block;overflow-wrap:anywhere;font-size:17px}
+.transfer .snapshot p{font-size:14px;margin:3px 0 0;color:#d7c9b1}
+.transfer #incoming{border-color:#80aaa1;background:#102a2b99}
+.transfer #incoming b{color:#bfece3}
+.transfer .row{flex-wrap:wrap;gap:10px;margin:13px 0}
+.transfer button{touch-action:manipulation}
+.transfer .row button{flex:1;min-height:41px}
+.transfer label{display:flex;align-items:center;gap:9px;color:#ffdca1;font-size:14px;padding:8px 0}
+.transfer input[type=checkbox]{width:19px;height:19px;flex:none;accent-color:#ffcd84}
+.transfer details{margin-top:10px;border-top:1px solid #665237;padding-top:9px;font-size:14px}
+.transfer summary{cursor:pointer;color:#ffcd84;padding:4px 0}
+.transfer #transferStatus:not(:empty){padding:7px 0;color:#ffda95}
+.transfer #transferStatus.warning{color:#ff9784}
+@media(max-width:380px){#panel .saveShortcut{padding:4px 6px}#panel header:has(.saveShortcut){flex-wrap:wrap;gap:6px}}
+</style>
+<template id="transferTemplate">
+  <div class="transfer">
+    <header><h2 id="title">存档</h2><button type="button" class="sq" aria-label="关闭">✕</button></header>
+    <div class="snapshot" id="currentSave"><b></b><p></p></div>
+    <div class="row">
+      <button id="exportSave" class="blue">导出存档</button>
+      <button id="chooseSave" class="yellow">选择存档导入</button>
+      <input id="saveFile" hidden type="file" accept=".json,application/json">
+    </div>
+    <p id="transferStatus" role="status"></p>
+    <section id="savePreview" hidden>
+      <div class="snapshot" id="incoming"><b></b><p></p></div>
+      <p id="saveGift"></p>
+      <p>导入会替换当前存档，金币、道具和通关次数不会叠加。</p>
+      <label id="replaceCheck"><input id="allowReplace" type="checkbox">我已备份或不需要保留当前进度，允许覆盖</label>
+      <div class="row">
+        <button id="cancelSave">保留当前</button>
+        <button id="applySave" disabled class="yellow">确认导入</button>
+      </div>
+    </section>
+    <p class="muted">进度仅存在当前浏览器，不上传、不云同步。存档不含本局位置。</p>
+    <details>
+      <summary>如何把旧 HTML 存档搬到新网址？</summary>
+      <p>① 将新版 HTML 放到旧文件的<b>原路径，同名覆盖一次</b>。用<b>原浏览器</b>打开，别清除浏览器数据。</p>
+      <p>② 核对余额和通关记录，点「存档 → 导出存档」，保存 JSON 文件。</p>
+      <p>③ 打开新网址，点「存档 → 选择存档导入」，选刚才的 JSON，核对预览后确认。</p>
+    </details>
+    <div id="popupMsg" role="status"></div>
+  </div>
+</template>
+<script id="save-transfer">
+(()=>{
+  'use strict';
+  const fileLimit=8192, fields=['coins','items','day','wins','best','equip','sound','godFirstPaid'];
+  const inventory=['climb','kit','revive','gun','god','armor','scan','death','ice','fire','medal','whistle','jetpack'];
+  const counts=['kit','revive','medal'];
+  const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+  const integer=(v,max)=>Number.isSafeInteger(v)&&v>=0&&v<=max;
+  function requireValid(ok){if(!ok)throw new Error('invalid save')}
+  // Rebuild a plain snapshot from only the fields written by nine-floors-v1.
+  function validate(s){
+    requireValid(object(s)&&Object.keys(s).every(k=>fields.includes(k))&&object(s.items));
+    requireValid(integer(s.coins,Number.MAX_SAFE_INTEGER-1e9)&&integer(s.wins,1e9));
+    requireValid(Number.isFinite(s.best)&&s.best>=0&&s.best<=31536000);
+    requireValid(integer(s.day,day())&&s.day>=18262&&typeof s.sound==='boolean');
+    const items={};
+    for(const [id,n] of Object.entries(s.items)){
+      requireValid(inventory.includes(id)&&Object.hasOwn(goods,id)&&(counts.includes(id)?integer(n,1e9):n===1));
+      items[id]=n;
+    }
+    requireValid(s.equip===''||(inventory.includes(s.equip)&&items[s.equip]>0&&!passives.includes(s.equip)));
+    const clean={coins:s.coins,items,day:s.day,wins:s.wins,best:s.best,equip:s.equip,sound:s.sound};
+    if(Object.hasOwn(s,'godFirstPaid')){
+      requireValid(typeof s.godFirstPaid==='boolean'&&(!s.godFirstPaid||items.god===1));
+      clean.godFirstPaid=s.godFirstPaid;
+    }
+    return clean;
+  }
+  function parse(text){
+    requireValid(text.length<=fileLimit);
+    const data=JSON.parse(text);
+    requireValid(object(data));
+    const wrapped=Object.hasOwn(data,'version');
+    if(wrapped)requireValid(data.version===1&&data.game===saveKey&&Object.keys(data).length===3);
+    const s=validate(wrapped?data.state:data);
+    // None of the permitted strings contains a colon. Also reject duplicate keys.
+    requireValid(text.split(':').length-1===Object.keys(s).length+Object.keys(s.items).length+(wrapped?3:0));
+    return s;
+  }
+  function same(a,b){
+    return a.coins===b.coins&&a.wins===b.wins&&a.best===b.best&&a.equip===b.equip&&a.sound===b.sound&&
+      inventory.every(id=>(a.items[id]||0)===(b.items[id]||0))&&
+      (!a.items.god||(a.day===b.day&&!!a.godFirstPaid===!!b.godFirstPaid));
+  }
+  function describe(box,name,s){
+    box.querySelector('b').textContent=`${name} · ${money(s.coins)} 金币`;
+    const god=s.items.god?'已拥有'+(s.godFirstPaid?'（已领至 '+new Date(s.day*86400000).toISOString().slice(0,10)+'）':'（首日待补发）'):'未拥有';
+    box.querySelector('p').textContent=`通关 ${s.wins} 次 · 最快 ${s.best?fmt(s.best):'--:--'} · 财神爷${god}`;
+    const bag=inventory.filter(id=>id!=='god'&&s.items[id]).map(id=>
+      goods[id][0]+(counts.includes(id)?' ×'+s.items[id]:'')+(s.equip===id?'（已装备）':''));
+    if(bag.length)box.querySelector('p').append(document.createElement('br'),bag.join('、'));
+  }
+  function openTransfer(){
+    if(!['ready','run'].includes(mode))return;
+    clearKeys();
+    window.expeditionAudio.pause(true);
+    pane='transfer';
+    dlg.replaceChildren($('transferTemplate').content.cloneNode(true));
+    const root=dlg.querySelector('.transfer'), file=$('saveFile'), choose=$('chooseSave'), download=$('exportSave');
+    const preview=$('savePreview'), allow=$('allowReplace'), apply=$('applySave'), status=$('transferStatus');
+    let pending=null;
+    function message(text,error=false){
+      status.classList.toggle('warning',error);
+      status.textContent=text;
+    }
+    function cancel(){
+      pending=null;
+      allow.checked=false;
+      apply.disabled=true;
+      preview.hidden=true;
+      download.textContent='导出存档';
+      choose.textContent='选择存档导入';
+      message('');
+    }
+    function current(){
+      const s=validate(state);
+      describe($('currentSave'),'当前',s);
+      return s;
+    }
+    root.querySelector('.sq').onclick=closePanel;
+    $('cancelSave').onclick=()=>{cancel();choose.focus()};
+    download.onclick=()=>{
+      try{
+        const text=JSON.stringify({game:saveKey,version:1,state:current()});
+        const url=URL.createObjectURL(new Blob([text],{type:'application/json'}));
+        const a=document.createElement('a');
+        a.href=url;
+        a.download=`nine-floors-${Date.now()}.json`;
+        root.append(a);
+        a.click();
+        a.remove();
+        setTimeout(()=>URL.revokeObjectURL(url),30000);
+        message('请在下载列表中确认 JSON 存档已保存。');
+      }catch{message('无法导出，请检查当前存档和浏览器下载权限。',true)}
+    };
+    choose.onclick=()=>{cancel();file.value='';file.click()};
+    file.onchange=async()=>{
+      cancel();
+      const f=file.files[0];
+      if(!f||mode!=='ready'||!root.isConnected)return;
+      if(f.size>fileLimit){message('文件过大，请选择不超过 8 KB 的 JSON 存档。',true);return}
+      choose.disabled=true;
+      let next;
+      try{next=parse(await f.text())}
+      catch{if(root.isConnected)message('无法识别或版本不支持，请选择九层险境的 JSON 存档。',true);return}
+      finally{choose.disabled=false}
+      if(!root.isConnected||!dlg.open||mode!=='ready')return;
+      let before,raw;
+      try{
+        before=current();
+        raw=localStorage.getItem(saveKey);
+        requireValid(raw===JSON.stringify(state));
+      }catch{message('当前存档不可用或已变化，请先备份并刷新后再试。',true);return}
+      // Project daily() into the candidate, never into the live state. Commit both
+      // the balance and the paid-through marker with a single storage write.
+      const today=day(), first=!next.godFirstPaid;
+      const gift=next.items.god?(today-next.day+Number(first))*godGift:0;
+      if(gift){
+        if(!integer(next.coins+gift,Number.MAX_SAFE_INTEGER-1e9)){message('补发后余额超出存档范围。',true);return}
+        next.coins+=gift;
+        next.day=today;
+        next.godFirstPaid=true;
+      }
+      if(same(before,next)){message('与当前存档相同，无需重复导入。');return}
+      pending={next,today,raw};
+      const progress=before.coins!==100000||before.wins||before.best||Object.values(before.items).some(Boolean)||!before.sound;
+      describe($('incoming'),'导入后',next);
+      $('saveGift').textContent=gift?`原余额 ${money(next.coins-gift)}，已计入财神补发 ${money(gift)} 金币${first?'（含首日）':''}。`:'';
+      $('replaceCheck').hidden=!progress;
+      apply.disabled=!!progress;
+      apply.textContent=progress?'确认覆盖':'确认导入';
+      download.textContent='备份当前';
+      choose.textContent='重新选择';
+      preview.hidden=false;
+      root.querySelector('details').open=false;
+      preview.scrollIntoView({block:'nearest'});
+    };
+    allow.onchange=()=>{apply.disabled=!allow.checked};
+    apply.onclick=()=>{
+      if(!pending||apply.disabled||mode!=='ready'||!root.isConnected||!dlg.open)return;
+      const {next,today,raw}=pending;
+      try{
+        if(day()!==today||raw!==JSON.stringify(state)||raw!==localStorage.getItem(saveKey)){
+          cancel();
+          message('预览已过期，当前存档未覆盖。请核对进度后重新选择。',true);
+          return;
+        }
+        localStorage.setItem(saveKey,JSON.stringify(next));
+      }catch{message('写入失败，原存档已保留。请检查浏览器存储权限或空间。',true);return}
+      state=next;
+      writable=true;
+      cancel();
+      if(sfx)sfx.gain.value=state.sound?.48:0;
+      if(!state.sound)window.expeditionAudio.enable(false);
+      refresh();
+      describe($('currentSave'),'当前',state);
+      message('导入成功，已保存在当前浏览器。');
+      dlg.scrollTop=0;
+    };
+    try{current()}
+    catch{message('当前存档格式异常，无法安全迁移。',true);choose.disabled=download.disabled=true}
+    if(mode!=='ready'){
+      choose.disabled=true;
+      message('本局进行中，只能导出。请在新一局开始前导入。');
+    }else if(!writable)message('浏览器存储不可用，请先导出备份。',true);
+    root.querySelector('details').open=location.protocol==='file:';
+    if(!dlg.open)dlg.showModal();
+    dlg.scrollTop=0;
+  }
+  const entry=document.createElement('button');
+  entry.id='saveEntry';
+  entry.className='link';
+  entry.title='导出或导入存档';
+  entry.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 3h14l4 4v14H3zM7 3v6h9V3M7 21v-8h10v8"/></svg>存档';
+  entry.onclick=openTransfer;
+  $('zoom').before(entry);
+  new MutationObserver(()=>{
+    if(!['bag','pause'].includes(pane))return;
+    const header=dlg.querySelector('header');
+    if(!header||header.querySelector('.saveShortcut'))return;
+    const shortcut=document.createElement('button');
+    shortcut.className='saveShortcut';
+    shortcut.textContent='存档';
+    shortcut.onclick=openTransfer;
+    header.lastElementChild.before(shortcut);
+  }).observe(dlg,{childList:true});
+})();
+</script>
+
 </body>
 </html>
