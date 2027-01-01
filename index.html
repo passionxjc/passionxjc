@@ -226,12 +226,12 @@ const W=1200,H=648,R=72,L=1080,levels=[
   ['水银尖刺','等尖刺收起再跑，踩到红色机关别停步！'],
   ['高压电锅','吸头会加速！趁电弧熄灭穿过电锅。'],
   ['九日灼心','太阳升高时跑过去，落下时跳过。'],
-  ['剧毒丛林','跳过毒蛇和乌头草，避开毒雾。'],
-  ['噬骨蚁巢','五群食人蚁会连咬，逐群跳过，冲刺穿过紫阵。'],
+  ['剧毒丛林','提前一个身位起跳，按住向左和跳跃连过蛇与乌头草。'],
+  ['噬骨蚁巢','逐群跳过食人蚁，别踩紫阵底部的亮线。'],
   ['血鳃潜渊','按住上浮，松开下潜，避开食人鱼和海草。'],
   ['熔岩管道','站在石台上，等熔岩停喷再跳。'],
-  ['激光摆锤','虚线预警，实线致伤。分组过光栅，冲刺穿紫阵。'],
-  ['时空回廊','传送阵每秒开启一次，跳跃、冲刺或用吸盘爬过。']
+  ['激光摆锤','虚线预警，实线致伤。跳过紫阵底部的亮线。'],
+  ['时空回廊','从入口按住向右和跳跃，连续跳到蓝色漩涡。']
 ];
 const lanes=Array.from({length:9},()=>[]);
 const add=(n,type,x,w,phase=0)=>lanes[n-1].push({type,x,w,phase,id:n+'-'+x});
@@ -242,22 +242,23 @@ add(3,'suck',54,52);
 for(let i=0;i<9;i++)add(3,'sun',143+i*95,32,i*.27);
 add(3,'mercury',1000,35,1.5);
 add(4,'suck',53,53);
-['snake','flower','gas','snake','flower','snake','flower'].forEach((t,i)=>add(4,t,160+i*137,t==='gas'?78:40,i));
+const runSpeed=181, pullSpeed=132, groveStart=160, groveSpacing=137, firstPortal=78, portalSpacing=40;
+['snake','flower','gas','snake','flower','snake','flower'].forEach((t,i)=>add(4,t,groveStart+i*groveSpacing,t==='gas'?78:t==='flower'?28:40,i));
 [166,365,545].forEach((x,i)=>add(5,'lance',x,39,i*.6));
-add(5,'portal',262,22);add(5,'plant',738,55);
+add(5,'portal',262,18);add(5,'plant',738,55);
 // Leave a landing zone on both sides of each migrating swarm.
 [70,456,635,849,968].forEach((x,i)=>add(5,'ants',x,52,i*1.13));
 ['fish','kelp','fish','kelp','fish','fish','kelp','fish'].forEach((t,i)=>add(6,t,116+i*126,t==='fish'?48:39,i*.86));
 for(let i=0;i<7;i++)add(7,'lava',113+i*140,57,i*.48);
-add(7,'portal',323,22);add(7,'portal',743,22);
+add(7,'portal',323,18);add(7,'portal',743,18);
 // Beams in each bank cycle together. One bank fits a single dash.
 for(const [start,phase] of [[54,0],[155,1.35],[854,0],[955,1.35]]){
   for(let i=0;i<3;i++)add(8,'laser',start+27*i,10,phase);
 }
 add(8,'laser',342,10,.68);add(8,'laser',726,10,2.03);
 for(let i=0;i<5;i++)add(8,'ball',278+i*128,37,i*.62);
-add(8,'portal',594,22);
-for(let i=0;i<24;i++)add(9,'portal',78+i*40,20,i);
+add(8,'portal',594,18);
+for(let i=0;i<24;i++)add(9,'portal',firstPortal+i*portalSpacing,18,i);
 
 const canvas=$('map'),ctx=canvas.getContext('2d'),dlg=$('panel');
 const dir=n=>n%2?-1:1;
@@ -311,7 +312,7 @@ function toggleSound(){
 function reset(){
   // v1.3 gear: whistle + jetpack
   timer.whistle=0;p.lullTime=0;p.flight=null;
-  Object.assign(p,{n:0,x:0,y:0,vy:0,face:1,hp:5,hurt:0,fall:0,dash:0,trap:0,swim:0,motion:false,trigger:{},gone:new Set(),cds:{}});
+  Object.assign(p,{n:0,x:0,y:0,vy:0,gravity:775,face:1,hp:5,hurt:0,fall:0,dash:0,trap:0,swim:0,motion:false,trigger:{},gone:new Set(),cds:{}});
   Object.assign(timer,{ice:0,fire:0,gun:0,death:0,climb:0,medal:0});
   input.clear();fx=[];runTime=clock=0;started=false;mode='ready';notice=0;
   focused=zoomMobile()&&innerWidth>=innerHeight;updateZoom();refresh();
@@ -326,6 +327,26 @@ function begin(){
   }
 }
 const moveAxis=()=>Number(input.has('right'))-Number(input.has('left'));
+function jump(){
+  if(p.n<3){p.vy=218;p.gravity=775;return}
+  // Preserve a 36 px apex while matching a running jump to the spacing
+  // of the plants, or three gates on the final floor.
+  let distance=p.n===3?groveSpacing:3*portalSpacing;
+  if(p.n===3){
+    // Early jumps spend part of their flight in the entrance's suction.
+    const approach=Math.max(0,groveStart-groveSpacing/2-p.x);
+    distance+=approach*runSpeed/(runSpeed+pullSpeed);
+  }else if(p.n===8){
+    // Aim for the nearest gap at takeoff, never reposition the player.
+    // Changing speed or releasing the direction can still land on a gate.
+    const axis=moveAxis()||1;
+    const phase=mod(p.x-firstPortal,portalSpacing);
+    distance+=axis*(portalSpacing/2-phase);
+  }
+  const duration=distance/runSpeed;
+  p.vy=4*36/duration;
+  p.gravity=2*p.vy/duration;
+}
 function action(key){
   if(p.flight)return;
   if(key==='use'&&state.equip==='jetpack')return activate();
@@ -337,7 +358,7 @@ function action(key){
     p.dash=.38;p.trap=0;ding(250,.16,1040);
   }
   if(key==='jump'&&p.trap>0)p.trap=Math.max(0,p.trap-.4);
-  if(key==='jump'&&p.y<=0&&p.fall<=0&&p.n!==5){p.vy=218;ding(400,.12)}
+  if(key==='jump'&&p.y<=0&&p.fall<=0&&p.n!==5){jump();ding(400,.12)}
   if(key==='use')activate();
 }
 function damage(cause,amount=1){
@@ -351,7 +372,7 @@ function damage(cause,amount=1){
 function returnHome(){
   p.n=0;p.x=p.y=p.vy=0;p.hurt=1;p.face=1;p.dash=0;p.trigger={};input.clear();
   narrate('portal');
-  ding(800,.45,100);tip('误入传送阵！回到了起点。');refresh();
+  ding(800,.45,100);tip('踩中亮紫阵心，回到起点！下次提前起跳。');refresh();
 }
 function descend(){
   const heal=Math.min(5-p.hp,p.n<4?2:1);
@@ -377,7 +398,7 @@ function hazard(o){
     case 'laser':case 'lava':on=mod(t,2.7)<1.3;warning=mod(t,2.7)>2.22;h=65;break;
     case 'sun':y=19+17*Math.sin(t*2.35);h=20;break;
     case 'snake':x+=Math.sin(t*2.5)*11;h=16;break;
-    case 'flower':h=14;break;
+    case 'flower':h=9;break;
     case 'lance':x+=Math.sin(t*3)*14;h=21;break;
     case 'plant':h=27+12*Math.sin(t*3);break;
     case 'ants':h=13;x+=Math.sin(t*2)*8;break;
@@ -388,7 +409,7 @@ function hazard(o){
       x+=Math.sin(angle)*43;y=46-Math.cos(angle)*43;h=29;break;
     }
     case 'portal':
-      on=o.id[0]!=='9'||mod(clock,1)<.3;warning=mod(clock,1)>.78;h=17;break;
+      on=o.id[0]!=='9'||mod(clock,1)<.3;warning=!on&&mod(clock,1)>.78;h=3;break;
     case 'wall':h=23;break;
   }
   return {x,y,h,on:on&&!sleeping,warning,sleeping};
@@ -401,7 +422,9 @@ function checkContacts(){
   if(timer.medal>0)return;
   for(const o of lanes[p.n]){
     const k=o.type,{x,y,h,on}=hazard(o);
-    if(p.gone.has(o.id)||Math.abs(p.x-x)>o.w/2+6)continue;
+    // The bright strip is a floor contact, not a full body collision.
+    const reach=o.w/2+(k==='flower'||k==='portal'?0:6);
+    if(p.gone.has(o.id)||Math.abs(p.x-x)>reach)continue;
     if(k==='suck'||timer.ice>0||timer.fire>0||p.dash>0)continue;
     if(state.items.armor&&piercing.includes(k))continue;
     if(k==='spikes'&&!on&&p.y<3&&!p.trigger[o.id]&&Math.abs(p.x-x)<8){
@@ -445,18 +468,18 @@ function tick(dt){
   if(axis&&p.dash<=0)p.face=axis;
   p.motion=!!axis;
   const climb=timer.climb>0;
-  if(climb){p.y=35;p.vy=0}
+  if(climb){p.y=35;p.vy=0;p.gravity=775}
   else if(p.n===5){
     p.y=clamp(p.y+(input.has('jump')?81:-66)*dt,0,38);
     p.vy=0;
   }else{
-    if(input.has('jump')&&p.y<=0&&p.vy===0)p.vy=218;
-    p.y+=p.vy*dt;p.vy-=775*dt;
+    if(input.has('jump')&&p.y<=0&&p.vy===0)jump();
+    p.y+=(p.vy-p.gravity*dt/2)*dt;p.vy-=p.gravity*dt;
     if(p.y<=0){p.y=0;p.vy=0}
   }
-  let speed=p.dash>0?p.face*dir(p.n)*381:axis*dir(p.n)*(climb?175:181);
+  let speed=p.dash>0?p.face*dir(p.n)*381:axis*dir(p.n)*(climb?175:runSpeed);
   if(p.n===1&&p.x<113&&speed>=0)speed+=65;
-  if(!timer.ice&&lanes[p.n].some(o=>o.type==='suck'&&Math.abs(o.x-p.x)<o.w*.75))speed+=132;
+  if(!timer.ice&&lanes[p.n].some(o=>o.type==='suck'&&Math.abs(o.x-p.x)<o.w*.75))speed+=pullSpeed;
   if(p.trap>0)speed*=.13;
   p.x=clamp(p.x+speed*dt,0,L);
   if(timer.gun>0)for(const o of lanes[p.n]){
@@ -868,7 +891,8 @@ function portal(h){
     if(!h.on){path('M-4-4 0-9 5 0 0 7-5 0Z',null,'#8552a1',1.5);return}
     oval(0,0,6,11,null,'#b350e9',2.6);
     at(0,0,()=>path('M0 -9Q-8 -5-5 3T4 6Q9 0 2 -3T-1 3',null,white,1.8),.77,1,clock*2);
-  },1,h.on?1:.78);
+  },1,h.on?.88:.72);
+  line(-9,64,9,64,h.on?'#ffc0ff':h.warning?'#ffab81':'#754898',3);
   if(h.on)for(let i=0;i<3;i++)flash(15*sin(i*2+clock),27+7*sin(i+clock*4),3,'#fff2ba')
 }
 function vortex(){
@@ -930,7 +954,10 @@ function drawObject(o){
       case 'sun':at(0,53-h.y,sun);break;
       case 'suck':suck();break;
       case 'snake':snake();break;
-      case 'flower':flower();break;
+      case 'flower':
+        at(0,65,()=>{c.translate(0,-65);flower()},.78,.64);
+        line(-14,64,14,64,'#b680f1',2);
+        break;
       case 'lance':
         plate(-47,60,94,7,'#776658');plate(-21,55,42,10,'#8196a2');
         for(let i=-1;i<=1;i++)at(i*14,55,()=>{
@@ -1386,6 +1413,7 @@ function panel(name,num=0,keep=false){
       <p class="intro"><b>新手提示：</b>每局 5 点生命。前四层每次受伤只扣 1 点，随后免伤 2.65 秒，每过一层最多恢复 2 点。看到「!」说明机关即将启动，受伤后继续向前跑。第五层起过层最多恢复 1 点。</p>
       <p><b>免死金牌：</b>商店可重复购买，装备后按 Q 或点下方按钮。每枚保护 12 秒，免疫所有伤害，解除并防止缠绕，也能穿过紫色传送阵。暂停不计时，保护中不会重复消耗。没有保护时，误入亮起的传送阵会回到起点，不恢复生命。</p>
       <p><b>催眠哨（毒蛇哨）：</b>按 Q 或点下方道具按钮，全场毒蛇、食人蚁和食人鱼沉睡 8 秒。看见 Zz 就能安全穿过，倒计时结束后可再吹。植物和机关不受影响。</p>
+      <p><b>跳跃：</b>离乌头草或紫阵约一个身位时，按住前进再跳。乌头草根部会伤人，传送阵只在脚踩亮紫线时送回起点。第九层每秒亮一次，从入口按住向右和跳跃，保持方向就能连续落在阵间。</p>
       <p><b>喷气背包：</b>在第九层按一次 Q 或点道具按钮，就会自动飞过传送阵、进入蓝色漩涡。两件道具各 3,000 金币，买一次即可永久使用。</p>
       <p><b>声音：</b>打开游戏自动播放配乐《第十道影子》。若浏览器拦截，轻触画面或按方向键即可播放；开始闯关后有中文配音。按 M 或点喇叭切换静音，刷新后保留选择。</p>
       <p>${levels.map(([l,t],i)=>`${i+1}. <b>${l}</b>　${t}`).join('<br>')}</p>
