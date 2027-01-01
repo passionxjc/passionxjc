@@ -50,7 +50,7 @@ footer{margin-top:4px;padding:0 4px}
 .key{gap:8px;font-size:15px}
 kbd{font:bold 14px ui-monospace,monospace;border:1px solid #f9eac25c;border-radius:2px;min-width:23px;padding:2px 5px;background:#0003;box-shadow:0 1px #0007}
 .yellow kbd{background:#ffefcd5c;border-color:#6b3f1a94}
-#dash{overflow:hidden}#dash:after{content:"";position:absolute;bottom:0;left:0;top:0;width:var(--cd,0%);background:#26213540}
+
 #toast{position:absolute;bottom:8%;left:50%;transform:translateX(-50%);border:1px solid #bb8056;box-shadow:0 4px 18px #000b;padding:8px 18px;max-width:95%;text-align:center;pointer-events:none;background:#211514f5;color:#ffdfa4;opacity:0;transition:opacity .12s;z-index:3}
 #toast.show{opacity:1}
 #equip{font-size:14px;max-width:30vw}
@@ -309,7 +309,7 @@ function toggleSound(){
   tip(state.sound?'配音与音乐已开启':'已静音',1);
 }
 function reset(){
-  Object.assign(p,{n:0,x:0,y:0,vy:0,face:1,hp:5,hurt:0,fall:0,dash:0,cool:0,trap:0,swim:0,motion:false,trigger:{},gone:new Set(),cds:{}});
+  Object.assign(p,{n:0,x:0,y:0,vy:0,face:1,hp:5,hurt:0,fall:0,dash:0,trap:0,swim:0,motion:false,trigger:{},gone:new Set(),cds:{}});
   Object.assign(timer,{ice:0,fire:0,gun:0,death:0,climb:0,medal:0});
   input.clear();fx=[];runTime=clock=0;started=false;mode='ready';notice=0;
   focused=zoomMobile()&&innerWidth>=innerHeight;updateZoom();refresh();
@@ -324,12 +324,14 @@ function begin(){
     narrate('start');
   }
 }
+const moveAxis=()=>Number(input.has('right'))-Number(input.has('left'));
 function action(key){
   if(!['ready','run'].includes(mode)||dlg.open)return;
   begin();
   if(key==='left'||key==='right')p.face=key==='right'?1:-1;
-  if(key==='dash'&&p.cool<=0&&p.fall<=0){
-    p.dash=.38;p.cool=1.35;p.trap=0;ding(250,.16,1040);
+  if(key==='dash'&&p.fall<=0){
+    p.face=moveAxis()||p.face;
+    p.dash=.38;p.trap=0;ding(250,.16,1040);
   }
   if(key==='jump'&&p.trap>0)p.trap=Math.max(0,p.trap-.4);
   if(key==='jump'&&p.y<=0&&p.fall<=0&&p.n!==5){p.vy=218;ding(400,.12)}
@@ -425,9 +427,9 @@ function tick(dt){
   for(const key of Object.keys(timer))timer[key]=Math.max(0,timer[key]-dt);
   // 以 1/120 秒步进时，12 秒后可能残留约 4e-14 秒。
   if(timer.medal<1e-9)timer.medal=0;
-  for(const key of ['hurt','cool','dash','fall','trap'])p[key]=Math.max(0,p[key]-dt);
+  for(const key of ['hurt','dash','fall','trap'])p[key]=Math.max(0,p[key]-dt);
   if(p.fall>0)return;
-  const axis=Number(input.has('right'))-Number(input.has('left'));
+  const axis=moveAxis();
   if(axis&&p.dash<=0)p.face=axis;
   p.motion=!!axis;
   const climb=timer.climb>0;
@@ -1173,7 +1175,7 @@ const remaining=id=>Math.max(0,(p.cds[id]||0)-runTime);
 function liveHud(){
   const st=fmt(runTime);
   if($('time').textContent!==st)$('time').textContent=st;
-  if(p.cool>0||$('dash').style.length)$('dash').style.cssText=p.cool>0?'--cd:'+Math.round(p.cool/1.35*100)+'%':'';
+
   const shield=$('shield'),seconds=Math.ceil(timer.medal-1e-9);
   if(shield.hidden!==(seconds===0))shield.hidden=seconds===0;
   if(seconds){
@@ -1251,6 +1253,7 @@ function revive(){
   closePanel();refresh();tip('原地复活！3 秒保护');
 }
 function clearKeys(){
+  dashHeld.clear();
   input.clear();document.querySelectorAll('.held').forEach(b=>b.classList.remove('held'));
 }
 function closePanel(){
@@ -1297,7 +1300,7 @@ function panel(name,num=0,keep=false){
     case 'dead':html=`<div class="center"><span class="big">${icon('death')}</span><h3>第 ${p.n+1} 层 · ${p.cause}</h3><p>${levels[p.n][1]}</p>${stats}<div class="row">${retry}${state.items.revive?`<button class="green" onclick="revive()">原地复活（剩 ${state.items.revive} 粒）</button>`:''}</div></div>`;break;
     case 'win':html=`<div class="center">${jumper}<h2>+10,000 金币</h2><p>成功进入漩涡！当前余额 <span id="winCoins">${money(state.coins)}</span> 金币。</p>${stats}<div class="row">${retry}</div></div>`;break;
     case 'help':html=`<p class="intro">从左上角出发，顺着黄色箭头折返，走到尽头自动落到下一层。进入第九层右侧的蓝色漩涡，每次通关奖励 <b>10,000 金币</b>。</p>
-      <p><b>A / D 或方向键：</b>左右移动，每层换方向。<br><b>空格 / W / ↑：</b>跳跃，长按连续跳，水下长按上浮。<br><b>Shift / X：</b>短暂无敌冲刺，可穿过传送阵，冷却 1.35 秒。<br><b>B / Q：</b>打开工具袋 / 使用装备。<b>Esc：</b>暂停或返回。<br>触屏可同时按住方向和动作按钮。放大镜切换全图和跟随视角。</p>
+      <p><b>A / D 或方向键：</b>左右移动，每层换方向。<br><b>空格 / W / ↑：</b>跳跃，长按连续跳，水下长按上浮。<br><b>Shift / X：</b>向当前方向冲刺，短暂无敌，可穿过传送阵。可连按，长按只冲一次。<br><b>B / Q：</b>打开工具袋 / 使用装备。<b>Esc：</b>暂停或返回。<br>触屏可同时按住方向和动作按钮。放大镜切换全图和跟随视角。</p>
       <p class="intro"><b>新手提示：</b>每局 5 点生命。前四层每次受伤只扣 1 点，随后免伤 2.65 秒，每过一层最多恢复 2 点。看到「!」说明机关即将启动，受伤后继续向前跑。第五层起过层最多恢复 1 点。</p>
       <p><b>免死金牌：</b>商店可重复购买，装备后按 Q 或点下方按钮。每枚保护 12 秒，免疫所有伤害，解除并防止缠绕，也能穿过紫色传送阵。暂停不计时，保护中不会重复消耗。没有保护时，误入亮起的传送阵会回到起点，不恢复生命。</p>
       <p><b>声音：</b>首次操作角色后播放中文配音和原创配乐《第十道影子》。按 M 或点击右上角喇叭切换声音。</p>
@@ -1315,7 +1318,15 @@ dlg.addEventListener('click',e=>{
   const r=dlg.getBoundingClientRect();if(e.target===dlg&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom))closePanel()
 });
 const keys={KeyA:'left',ArrowLeft:'left',KeyD:'right',ArrowRight:'right',KeyW:'jump',ArrowUp:'jump',Space:'jump',ShiftLeft:'dash',ShiftRight:'dash',KeyX:'dash',KeyQ:'use'};
-function press(key,down){
+// Track physical dash presses separately: Shift, X and individual contacts can overlap.
+const dashHeld=new Set();
+function press(key,down,source=key){
+  if(key==='dash'){
+    if(down){
+      if(dashHeld.has(source))return;
+      dashHeld.add(source);
+    }else if(!dashHeld.delete(source)||dashHeld.size)return;
+  }
   if(down){input.add(key);action(key)}else input.delete(key);
   document.querySelector(`[data-key="${key}"]`)?.classList.toggle('held',down);
 }
@@ -1329,15 +1340,18 @@ window.addEventListener('keydown',e=>{
   if(e.code==='Escape'||e.code==='KeyP'){if(!e.repeat){e.preventDefault();panel('pause')}return}
   if(e.code==='KeyB'){if(!e.repeat)panel('bag');return}
   const k=keys[e.code];
-  if(k){e.preventDefault();if(!e.repeat)press(k,true)}
+  if(k){e.preventDefault();if(!e.repeat)press(k,true,e.code)}
 });
-window.addEventListener('keyup',e=>{const k=keys[e.code];if(k)press(k,false)});
+window.addEventListener('keyup',e=>{const k=keys[e.code];if(k)press(k,false,e.code)});
 document.querySelectorAll('[data-key]').forEach(b=>{
   b.onpointerdown=e=>{
     if(e.button!==0)return;
-    e.preventDefault();b.setPointerCapture(e.pointerId);press(b.dataset.key,true);
+    if(dlg.open)return;
+    e.preventDefault();
+    b.setPointerCapture(e.pointerId);
+    press(b.dataset.key,true,e.pointerId);
   };
-  b.onlostpointercapture=b.onpointerup=b.onpointercancel=()=>press(b.dataset.key,false);
+  b.onlostpointercapture=b.onpointerup=b.onpointercancel=e=>press(b.dataset.key,false,e.pointerId);
   b.oncontextmenu=e=>e.preventDefault();
 });
 window.addEventListener('blur',()=>{clearKeys();if(mode==='run'&&!dlg.open)panel('pause')});
