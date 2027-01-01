@@ -144,7 +144,7 @@ dialog{padding:13px}dialog button:not(.sq){padding:6px 9px}
     <small class="version">v1.3</small>
     <div id="hearts" role="img"></div><b class="vert"></b>
     <div class="stat"><i data-icon="clock"></i><span id="time">00:00</span></div><b class="vert"></b>
-    <div id="hint"><span id="name"></span><span id="shield" role="timer" hidden></span><span id="tip"></span></div>
+    <div id="hint"><span id="name"></span><span id="lull" role="timer" hidden></span><span id="shield" role="timer" hidden></span><span id="tip"></span></div>
     <button id="zoom" class="link" onclick="toggleView()" aria-label="切换视角"></button>
     <button class="link" onclick="panel('help')" aria-label="玩法"><i data-icon="help"></i><span>玩法</span></button>
   </div>
@@ -309,6 +309,8 @@ function toggleSound(){
   tip(state.sound?'配音与音乐已开启':'已静音',1);
 }
 function reset(){
+  // v1.3 gear: whistle + jetpack
+  timer.whistle=0;p.lullTime=0;p.flight=null;
   Object.assign(p,{n:0,x:0,y:0,vy:0,face:1,hp:5,hurt:0,fall:0,dash:0,trap:0,swim:0,motion:false,trigger:{},gone:new Set(),cds:{}});
   Object.assign(timer,{ice:0,fire:0,gun:0,death:0,climb:0,medal:0});
   input.clear();fx=[];runTime=clock=0;started=false;mode='ready';notice=0;
@@ -326,6 +328,8 @@ function begin(){
 }
 const moveAxis=()=>Number(input.has('right'))-Number(input.has('left'));
 function action(key){
+  if(p.flight)return;
+  if(key==='use'&&state.equip==='jetpack')return activate();
   if(!['ready','run'].includes(mode)||dlg.open)return;
   begin();
   if(key==='left'||key==='right')p.face=key==='right'?1:-1;
@@ -358,7 +362,8 @@ function descend(){
   p.trap=0;p.swim=0;p.hurt=p.n<4?1.1:.52;input.clear();ding(540,.24,1140);refresh();
 }
 function hazard(o){
-  const t=clock+o.phase,k=o.type;
+  const k=o.type,sleeping=timer.whistle>0&&['snake','ants','fish'].includes(k);
+  const t=(sleeping?p.lullTime:clock)+o.phase;
   let x=o.x,y=0,h=22,on=true,warning=false;
   switch(k){
     case 'spikes':{
@@ -387,7 +392,7 @@ function hazard(o){
       on=o.id[0]!=='9'||mod(clock,1)<.3;warning=mod(clock,1)>.78;h=17;break;
     case 'wall':h=23;break;
   }
-  return {x,y,h,on,warning};
+  return {x,y,h,on:on&&!sleeping,warning,sleeping};
 }
 const names={spikes:'伸缩尖刺',wall:'水银墙刺',mercury:'水银喷淋',pot:'高压电击',sun:'烈日灼伤',snake:'毒蛇',flower:'乌头草',gas:'毒气',lance:'摆动尖刺',plant:'食人花',ants:'食人蚁',fish:'食人鱼',kelp:'海草缠绕',ball:'大摆锤',laser:'激光',lava:'熔岩',portal:'传送阵'};
 const creatures=['snake','plant','ants','fish','kelp','flower'];
@@ -427,8 +432,16 @@ function tick(dt){
   for(const key of Object.keys(timer))timer[key]=Math.max(0,timer[key]-dt);
   // 以 1/120 秒步进时，12 秒后可能残留约 4e-14 秒。
   if(timer.medal<1e-9)timer.medal=0;
+  if(timer.whistle<1e-9)timer.whistle=0;
   for(const key of ['hurt','dash','fall','trap'])p[key]=Math.max(0,p[key]-dt);
   if(p.fall>0)return;
+  if(p.flight){
+    const f=p.flight,u=Math.min(1,(f.elapsed+=dt)/f.duration);
+    p.x=f.x+(L-f.x)*u*u*(3-2*u);
+    p.y=f.y+(8-f.y)*u+16*Math.sin(Math.PI*u);
+    if(u===1){p.x=L;p.flight=null}
+    checkExit();return;
+  }
   const axis=moveAxis();
   if(axis&&p.dash<=0)p.face=axis;
   p.motion=!!axis;
@@ -452,6 +465,9 @@ function tick(dt){
     if(d>=-12&&d<202&&creatures.includes(o.type))p.gone.add(o.id);
   }
   checkContacts();
+  checkExit();
+}
+function checkExit(){
   if(mode==='run'&&p.x>=L){
     if(p.n<8)descend();else win();
   }
@@ -793,7 +809,7 @@ function plant(h){
 }
 function ant(x,y,s){
   at(x,y,()=>{
-    const step=sin(clock*24+x)*3;
+    const step=timer.whistle?0:sin(clock*24+x)*3;
     path(`M-7 0l-6-2 -4 9 -3 1M-3 0l-5 1 ${step} 7M3 0l3 2 ${step+2} 6M6-2l8 1 2 7 3 2M6-5l3-10 9-2M9-5l8-7 6 1`,null,Ink,2.4);
     path('M-20-5Q-14-13-5-4L0-1-8 5Q-17 5-20-5Z','#170d12','#ff8b45',1.5);
     path('M-14-7l-2 7m7-6-2 9m5-6-2 5',null,'#e73f21',1.5);
@@ -804,7 +820,7 @@ function ant(x,y,s){
   },s)
 }
 function swarm(o){
-  const t=clock+o.phase;
+  const t=(timer.whistle?p.lullTime:clock)+o.phase;
   glow(0,58,47,'#ff6920d9',.46);
   for(let i=0;i<6;i++){
     const x=i*9-22+sin(i+t*7)*2,y=47+sin(i+t*12)*2;
@@ -814,7 +830,7 @@ function swarm(o){
   ant(sin(t*9)*2,58+sin(t*14),1);
 }
 function fish(o){
-  const t=clock+o.phase;
+  const t=(timer.whistle?p.lullTime:clock)+o.phase;
   glow(0,0,42,'#1cc5ec6d',.78);
   at(16,1,()=>{
     path('M-1-4 16-15 12-7 17-9 13 0 18 13 10 8 12 12-2 5Z','#b32326',Ink,1.7);
@@ -897,6 +913,11 @@ function drawObject(o){
   const h=hazard(o);
   if(p.gone.has(o.id))return;
   at(60+h.x,0,()=>{
+    if(h.sleeping){
+      c.save();c.globalAlpha=.62;
+      const floor=o.type==='fish'?56-h.y:66;
+      c.translate(0,floor);c.scale(1,.62+.05*sin(runTime*3+o.phase));c.translate(0,-floor);
+    }
     switch(o.type){
       case 'spikes':teeth(o,h);break;
       case 'wall':
@@ -924,6 +945,15 @@ function drawObject(o){
       case 'portal':portal(h);break;
       case 'ball':hammer(o,h);break;
       case 'laser':laser(h);break;
+    }
+    if(h.sleeping){
+      c.restore();
+      // Unmirror lettering on leftward lanes.
+      at(0,18+2*sin(runTime*3+o.phase),()=>{
+        glow(0,3,34,'#44eaff85');
+        path('M-19-12H19V10H3L-4 16V10H-19Z','#102b49','#88fffc',1.6);
+        text('Zz',0,0,19,timer.whistle<=2?gold:aqua);
+      },Number(o.id[0])%2?1:-1,1);
     }
     if(timer.ice||timer.fire){
       const ice=timer.ice>0;
@@ -1000,6 +1030,22 @@ function drawHero(){
     if(state.items.scan){
       path('M12-32L205-51V-7L12-24Z','#fffc8066',null);
       box(-5,-32,23,8,'#7dfaff',Ink,3);
+    }
+    if(p.flight){
+      at(-20,-21,()=>{
+        const tail=41+8*sin(runTime*38);
+        glow(-24,2,36,'#ff943bb8',.58);
+        path(`M-5-6L-${tail} 3 -30 5 -${tail+16} 13 -6 7Z`,'#ff6635','#ffc963',1.5);
+        path(`M-5-3L-${tail-7} 5 -6 4Z`,'#fff5ae',null);
+        for(let i=0;i<6;i++){
+          const d=mod(runTime*160+19*i,100);
+          flash(-30-d,5+i%3*6+4*sin(i*3+d*.11),4-d*.03,i%2?white:gold);
+        }
+        box(-14,-7,7,15,'#637583',Ink,2);
+        box(-9,-14,16,28,'#b9e5e6',Ink,5);
+        box(-9,-9,16,5,'#d94825',Ink,1,1.5);
+        path('M0-3-6 5H-2L-4 11 4 2H0Z',gold,Ink,1);
+      },1,1,-.22)
     }
     if(timer.climb){
       line(-12,-19,-18,-32);oval(-17,-34,8,3,red)
@@ -1087,6 +1133,11 @@ function resize(){
 }
 </script>
 <style>
+#lull{white-space:nowrap;padding:1px 6px;border:1px solid #b6fff8;border-radius:4px;background:#194858;color:#bffffb;font-variant-numeric:tabular-nums}
+#lull.ending{color:#ffdc96;border-color:currentColor}
+#lull:not([hidden])~#tip{display:none}
+#board.flying #toast{bottom:auto;top:8%}
+@media(max-width:380px){#lull{font-size:11px;padding-inline:3px}}
 .catalog{display:grid;gap:10px;margin:14px 0 0}
 .item{display:flex;align-items:center;gap:12px;padding:10px;border:1px solid #62533e;background:linear-gradient(135deg,#38332d,#201e1d 52%,#1c1a19);box-shadow:inset 0 0 0 3px #161516}
 .item .art{width:60px;flex:none;background:radial-gradient(#79634c,#221e1a);padding:7px;border:1px solid #9a7a50;display:grid;box-shadow:inset 0 0 0 2px #171618}
@@ -1115,6 +1166,18 @@ const goods={
   medal:['免死金牌',1750,'每枚护身 12 秒，免疫所有伤害、缠绕和传送，立即解缠。可囤积，保护中不重复消耗。','<path d="M3 2h6l4 7-5 3ZM21 2h-6l-4 7 5 3Z" fill="#db3828"/><circle cx="12" cy="14" r="8.5" fill="#e09622"/><circle cx="12" cy="14" r="6.5" fill="#ffdc6a" stroke="#ffeaae" stroke-width="1"/><path d="M12 9l4 2v3q0 3-4 5-4-2-4-5v-3Z" fill="#a53912" stroke="none"/><path d="m10 14 1 1 3-3" stroke="#ffec99" stroke-width="1.5"/>'],
   climb:['吸盘',1000,'抓住手柄，贴着墙壁爬行 6 秒，越过地面机关。','<path d="M5 5l9 9M2 8l6-6" stroke-width="5"/><path d="M5 5l9 9" stroke="#b6b9b1"/><path d="M2 8l6-6" stroke="#ffbd63"/><path fill="#bc3824" d="M5 18Q13 15 11 10Q15 12 18 5L22 8 8 22Z"/><path d="m8 18 10-10" stroke="#ff9952" stroke-width="1.2"/>'],
   kit:['医药箱',500,'使用一箱，恢复 3 点生命。可重复购买。','<path d="M8 7V4h8v3"/><path d="M2 8l2-2h16l2 2v11l-2 2H4l-2-2Z" fill="#cfbc92"/><path d="M5 7v13m14-13v13M2 13h4m12 0h4" stroke="#523321"/><path d="M12 10v7m-3.5-3.5h7" stroke="#c32012" stroke-linecap="square" stroke-width="3"/>'],
+  whistle:['催眠哨',3000,'又名毒蛇哨。吹响后，毒蛇、食人蚁和食人鱼沉睡 8 秒。永久可用，醒来后可再吹。',`
+    <path d="M2 8h13a7 7 0 1 1-6.9 8L2 14Z" fill="#58c7c2"/>
+    <path d="M2 8h4v7l-4-1Z" fill="#f7c965"/><path d="M9 8h4l-1 3H9Z" fill="#122d41" stroke-width="1"/>
+    <circle cx="15" cy="15" r="4" fill="#1d485c" stroke="#affff4" stroke-width="1"/>
+    <path d="M16 12a3.1 3.1 0 1 0 2 4 3 3 0 0 1-2-4" fill="#ffdc74" stroke="none"/>
+    <path d="M10 5 9 2m5 3 2-3m2 4 3-1" stroke="#bafffc" stroke-width="1.6"/>`],
+  jetpack:['喷气背包',3000,'仅限第九层。按一次就能飞越传送阵，直达蓝色漩涡。永久可用。',`
+    <path d="M4 16q-1 4 2 7 3-3 2-7m8 0q-1 4 2 7 3-3 2-7" stroke="#ff9e44" fill="#fff4a1" stroke-width="1.5"/>
+    <path d="M3 17V6l3-4 3 4v11Zm12 0V6l3-4 3 4v11Z" fill="#bbdedc"/>
+    <path d="M3 7h6M15 7h6M3 14h6m6 0h6" stroke="#c44222"/>
+    <path d="M8 6h8v10H8Z" fill="#506273" stroke-width="1.5"/>
+    <path d="M13 7 9 12h3l-1 3 4-5h-3Z" stroke="none" fill="#ffcd54"/>`],
   revive:['复活药',7500,'每瓶 5 粒，倒下后可花 1 粒原地满血复活。','<path fill="#77ae99" d="M8 3h8v6l5 4-2 8H5l-2-8 5-4Z"/><path d="M7 5h10" stroke="#df9f4d" stroke-width="4"/><path fill="#00585a" d="M5 14l6 1 8-2-1 7H6Z" stroke="none"/><path d="m12 10 3 5-3 4-3-4Z" fill="#83ffe6" stroke="#f8ffd5" stroke-width="1"/>'],
   gun:['熔岩枪',7000,'透明枪身，向前喷射熔岩 7 秒，消灭沿途生物。','<path d="M5 10h8L9 22H4l2-8z" fill="#9c6954"/><path d="M2 6h16v9H2z" fill="#a2b8b9"/><path d="M4 11l3-2 4 2 5-1v3H4Z" fill="#ff542e" stroke="none"/><path d="M18 7h4v6h-4zM4 4h10v2H4z" fill="#e3b66a" stroke-width="1.5"/><path d="M5 12h10" stroke="#ffcf65" stroke-width="1"/>'],
   god:['财神爷',50000,'购买当天立即到账 1 万金币。此后每天北京时间零点再领 1 万，离线也会自动补发。','<path fill="#c17838" d="M4 7h16v9l-8 6-8-6Z"/><path fill="#b43119" d="M1 10V7h4l2-4h10l2 4h4v3Z"/><path fill="#ffd459" d="M7 2l5 2 5-2-2 5H9Z" stroke-width="1"/><path d="m6 12 4 1m8-1-4 1M4 18l8-3 8 3-5 1-3 4-3-4Z" fill="#1f1917" stroke-width="1.5"/>'],
@@ -1173,6 +1236,14 @@ function fmt(sec){
 }
 const remaining=id=>Math.max(0,(p.cds[id]||0)-runTime);
 function liveHud(){
+  const lull=$('lull'),left=Math.ceil(timer.whistle);
+  if(lull.hidden!==!left)lull.hidden=!left;
+  if(left){
+    lull.classList.toggle('ending',left<=2);
+    const msg='催眠 '+left+' 秒';
+    if(lull.textContent!==msg)lull.textContent=msg;
+  }
+  $('board').classList.toggle('flying',!!p.flight);
   const st=fmt(runTime);
   if($('time').textContent!==st)$('time').textContent=st;
 
@@ -1215,6 +1286,18 @@ function equip(id){
 function activate(){
   const id=state.equip;
   if(!state.items[id]||passives.includes(id)||dlg.open||!['ready','run'].includes(mode))return;
+  if(p.flight){tip('飞行中，即将抵达漩涡！');return}
+  if(id==='jetpack'){
+    if(p.n!==8){tip('喷气背包仅限第九层使用，抵达后再起飞吧！');return}
+    p.flight={x:p.x,y:p.y,elapsed:0,duration:.65+(L-p.x)/570};
+    p.face=1;p.motion=false;p.vy=0;
+    begin();refresh();ding(320,.35,1250);tip('起飞！自动飞往蓝色漩涡');return;
+  }
+  if(id==='whistle'){
+    if(timer.whistle>0){tip('动物还在睡，醒来后可再吹哨');return}
+    p.lullTime=clock;timer.whistle=8;
+    begin();refresh();ding(1120,.32,560);tip('动物沉睡 8 秒！小心植物和机关');return;
+  }
   if(remaining(id)>0){tip('冷却中，还需 '+Math.ceil(remaining(id))+' 秒');return}
   let feedback=goods[id][0]+' 已发动';
   if(id==='kit'||id==='medal'){
@@ -1278,7 +1361,7 @@ function catalog(where,num){
     return `<div class="item"><div class="art">${icon(id)}</div><div><h3>${name}<strong title="${money(cost)} 金币">${shop?price(cost)+' 金币':(repeat?'× '+count:skills.includes(id)?'技能':'道具')}</strong></h3><p>${detail}</p></div>
       ${shop?`<button ${owned||state.coins<cost?'disabled':''} onclick="buy('${id}')" class="yellow">${buyLabel}</button>`:`<button ${passives.includes(id)||state.equip===id?'disabled':''} class="blue" onclick="equip('${id}')">${useLabel}</button>`}</div>`
   }).join('');
-  const tabs=shop?`<div class="tabs"><button class="${num?'':'blue'}" onclick="panel('shop',0)">道具</button><button class="${num?'blue':''}" onclick="panel('shop',1)">技能</button><small>首次游玩赠送 10 万金币</small></div>`:'<p>装备后按 Q 或点下方道具按钮使用。永久装备自动生效。</p>';
+  const tabs=shop?`<div class="tabs"><button class="${num?'':'blue'}" onclick="panel('shop',0)">道具</button><button class="${num?'blue':''}" onclick="panel('shop',1)">技能</button><small>首次游玩赠送 10 万金币</small></div>`:'<p>装备后按 Q 或点下方道具按钮使用。标有「自动生效」的道具无需装备。</p>';
   return tabs+`<section class="catalog">${rows||'<div class="center"><span class="big">'+icon('bag')+'</span>工具袋还是空的，去商店挑选道具吧！</div>'}</section>
     <div class="center"><button class="yellow" onclick="panel('${shop?'bag':'shop'}')">${icon(shop?'bag':'shop')}${shop?'查看工具袋':'前往商店'}</button></div>`;
 }
@@ -1303,6 +1386,8 @@ function panel(name,num=0,keep=false){
       <p><b>A / D 或方向键：</b>左右移动，每层换方向。<br><b>空格 / W / ↑：</b>跳跃，长按连续跳，水下长按上浮。<br><b>Shift / X：</b>向当前方向冲刺，短暂无敌，可穿过传送阵。可连按，长按只冲一次。<br><b>B / Q：</b>打开工具袋 / 使用装备。<b>Esc：</b>暂停或返回。<br>触屏可同时按住方向和动作按钮。放大镜切换全图和跟随视角。</p>
       <p class="intro"><b>新手提示：</b>每局 5 点生命。前四层每次受伤只扣 1 点，随后免伤 2.65 秒，每过一层最多恢复 2 点。看到「!」说明机关即将启动，受伤后继续向前跑。第五层起过层最多恢复 1 点。</p>
       <p><b>免死金牌：</b>商店可重复购买，装备后按 Q 或点下方按钮。每枚保护 12 秒，免疫所有伤害，解除并防止缠绕，也能穿过紫色传送阵。暂停不计时，保护中不会重复消耗。没有保护时，误入亮起的传送阵会回到起点，不恢复生命。</p>
+      <p><b>催眠哨（毒蛇哨）：</b>按 Q 或点下方道具按钮，全场毒蛇、食人蚁和食人鱼沉睡 8 秒。看见 Zz 就能安全穿过，倒计时结束后可再吹。植物和机关不受影响。</p>
+      <p><b>喷气背包：</b>在第九层按一次 Q 或点道具按钮，就会自动飞过传送阵、进入蓝色漩涡。两件道具各 3,000 金币，买一次即可永久使用。</p>
       <p><b>声音：</b>首次操作角色后播放中文配音和原创配乐《第十道影子》。按 M 或点击右上角喇叭切换声音。</p>
       <p>${levels.map(([l,t],i)=>`${i+1}. <b>${l}</b>　${t}`).join('<br>')}</p>
       <p class="muted">首次进入赠送 100,000 金币。余额、物品、通关次数和纪录保存在当前浏览器，刷新从起点开始。</p>
